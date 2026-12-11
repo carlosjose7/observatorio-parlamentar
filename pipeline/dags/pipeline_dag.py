@@ -447,6 +447,9 @@ with DAG(
     # Airflow de criar run próprio — sem isso, dois relógios independentes
     # (systemd + Airflow `@daily`) competiam e duplicavam execuções.
     schedule=None,
+    # Exclusividade de execução (ADR-068): o pipeline é single-writer no
+    # DuckDB; um run não pode começar enquanto outro estiver ativo.
+    max_active_runs=1,
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=["observatorio", "principal"],

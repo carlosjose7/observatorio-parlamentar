@@ -74,6 +74,8 @@ def test_dag_configuracao_basica():
     # duplicavam execuções (fix duplicação 22/08/2026).
     assert dag.schedule_interval is None
     assert dag.catchup is False
+    # Single-flight (ADR-068): dois runs ativos disputariam o writer DuckDB.
+    assert dag.max_active_runs == 1
     assert "observatorio" in dag.tags
     assert dag.default_args["retries"] == 1
     assert dag.default_args["depends_on_past"] is False
