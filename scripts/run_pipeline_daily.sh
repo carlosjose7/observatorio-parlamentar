@@ -42,14 +42,41 @@ DAG_TIMEOUT_SEC="${DAG_TIMEOUT_SEC:-5400}"
 
 DAG_ID="observatorio_pipeline"
 
+# Lock de instância única no host (ADR-068). O FD 9 fica aberto durante
+# toda a execução; o kernel o libera se o processo morrer.
+LOCK_FILE="${PIPELINE_LOCK_FILE:-/tmp/observatorio-pipeline.lock}"
+
 log() {
     echo "[$(date -Iseconds)] $*"
 }
 
+# ── Single-flight (ADR-068) ─────────────────────────────────────
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    log "ERRO: outra execução do pipeline já está em andamento (lock ${LOCK_FILE})."
+    exit 1
+fi
+
+# ── Encerramento de runs órfãos (ADR-068) ───────────────────────
+reap_stale_runs() {
+    log "Encerrando runs não-terminais de execuções anteriores..."
+    docker compose ${COMPOSE_PROFILE_ARGS} run --rm --no-deps \
+        --entrypoint python airflow-scheduler \
+        /opt/airflow/scripts/reap_stale_runs.py "$DAG_ID"
+}
+
+reap_before_teardown() {
+    # Só faz sentido com o scheduler de pé; se ele já caiu, o próximo
+    # wrapper recolhe o run no boot.
+    docker compose ${COMPOSE_PROFILE_ARGS} exec -T airflow-scheduler \
+        python /opt/airflow/scripts/reap_stale_runs.py "$DAG_ID" >/dev/null 2>&1 || true
+}
+
 # ── Cleanup garantido (ADR-007: perfil não fica residente) ──────
 cleanup() {
-    log "Finalizando: removendo containers do perfil pipeline"
+    log "Finalizando: encerrando runs ativos e removendo containers do perfil pipeline"
     cd "$PROJECT_DIR"
+    reap_before_teardown
     # `down` removeria TODA a stack (api/dashboard/nginx/minio) — o perfil
     # precisa de stop+rm escopado aos serviços do pipeline (ADR-007).
     docker compose stop postgres airflow-scheduler >/dev/null 2>&1 || true
@@ -109,8 +136,22 @@ if [ -d "$PROJECT_DIR/pipeline/gold/logs" ] || [ -d "$PROJECT_DIR/pipeline/gold/
     sudo -n chmod -R u+rwX "$PROJECT_DIR/pipeline/gold/logs" "$PROJECT_DIR/pipeline/gold/target" >/dev/null 2>&1 || true
 fi
 
-log "Subindo perfil pipeline (postgres + airflow-scheduler)..."
-docker compose ${COMPOSE_PROFILE_ARGS} up -d postgres airflow-scheduler
+# Qualquer scheduler remanescente é resíduo de execução interrompida
+# (SIGKILL/reboot). O lock acima garante que não há outro wrapper vivo.
+log "Removendo scheduler remanescente, se houver..."
+docker compose ${COMPOSE_PROFILE_ARGS} stop airflow-scheduler >/dev/null 2>&1 || true
+docker compose ${COMPOSE_PROFILE_ARGS} rm -f airflow-scheduler >/dev/null 2>&1 || true
+
+log "Subindo Postgres do perfil pipeline..."
+docker compose ${COMPOSE_PROFILE_ARGS} up -d --wait postgres
+
+# Runs running/queued neste ponto são órfãos: o scheduler acabou de ser
+# removido e nenhum container do perfil executava tasks. Encerrar antes de
+# subir o scheduler evita que o Airflow os retome em paralelo (ADR-068).
+reap_stale_runs
+
+log "Subindo airflow-scheduler..."
+docker compose ${COMPOSE_PROFILE_ARGS} up -d airflow-scheduler
 
 wait_airflow_ready || exit 1
 

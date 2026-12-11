@@ -4784,3 +4784,62 @@ Consequências:
 - Não há privilégio nem superfície nova.
 - Se o loop morrer, a falha é silenciosa; é exatamente isso que o
   ADR-066 cobre.
+
+---
+
+ADR-068
+Título: Single-flight do pipeline e encerramento de runs órfãos
+
+Status:
+Aceito — fix/pipeline-single-flight (11/12/2026)
+
+Relação com ADRs anteriores:
+- Reforça o ADR-026 (fronteira de escrita no DuckDB) e o ADR-034
+  (agendamento externo por systemd/timer).
+- Depende da idempotência da Silver (ADR-023) para que o próximo run
+  reconstrua a carga parcial deixada por um run interrompido.
+
+Contexto:
+Em 11/12/2026 o exporter (read_only) e a task `executar_silver` do run
+`daily_20261211T060140Z` falharam com "Conflicting lock ... PID 521".
+O dono do lock era a task `executar_silver` do run anterior
+`daily_20261211T002637Z`, iniciada às 06:15:51 no mesmo scheduler. Na
+noite anterior o serviço foi interrompido por SIGTERM durante o Bronze
+e o run ficou `running` no metadata. Ao subir o scheduler do timer
+seguinte, o Airflow retomou o run antigo (Bronze attempt 2) em paralelo
+ao run novo. Dois processos Silver disputaram o único writer do
+DuckDB. O teardown do wrapper, ao ver o run novo `failed`, matou a
+Silver do run antigo no meio da votação, deixando o banco parcial.
+
+Decisão:
+1. O DAG declara `max_active_runs=1`: nunca há dois runs ativos.
+2. O wrapper `run_pipeline_daily.sh` adquire `flock` no host; uma
+   segunda invocação sai sem tocar nos containers.
+3. Antes de subir o scheduler, o wrapper remove scheduler remanescente
+   e executa `scripts/reap_stale_runs.py`, que marca como `failed`
+   todo DagRun `running`/`queued` da DAG e suas tasks não-terminais.
+   Como o perfil é efêmero, run ativo nesse ponto é necessariamente
+   órfão.
+4. No cleanup (sucesso, falha, timeout ou SIGTERM), o wrapper executa
+   o mesmo reaper enquanto o scheduler ainda está de pé, antes de
+   parar os containers. Nenhum run fica `running` no metadata.
+5. O reaper roda em container efêmero com o banco acessível, sem
+   iniciar o scheduler (`docker compose run --no-deps`).
+
+Consequências:
+- Escritores DuckDB nunca concorrem; leitores (API/exporter) seguem
+  `read_only` e podem falhar pontualmente durante uma escrita, como já
+  previsto no ADR-026.
+- Um run interrompido não é retomado no dia seguinte; o próximo run
+  reconstrói a Silver de forma idempotente (ADR-023).
+- A correção não altera o agendamento externo (ADR-034) nem depende
+  do webserver.
+- Efeito colateral aceito: se um operador disparar um run manual
+  enquanto o wrapper estiver subindo, o run manual pode ser marcado
+  `failed` pelo reaper. O `flock` e o uso de um único orquestrador
+  tornam esse cenário excepcional.
+
+Validação:
+- Teste manual: criar run `queued`/`running` no metadata e executar
+  `reap_stale_runs.py`; o run e as tasks ficam `failed`.
+- Execução do pipeline sem "Conflicting lock" no exporter e na Silver.
