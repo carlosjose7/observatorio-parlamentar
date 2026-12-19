@@ -1743,6 +1743,10 @@ merge/commit — hoje ele dispara em `workflow_dispatch` + `pull_request`.
 - Provisionamento da VPS Oracle Cloud (Always Free,
   VM.Standard.A1.Flex 2 OCPU/12GB) com Docker, SSH hardening e
   Security List/UFW restritos.
+  Nota de reconciliação (19/12/2026): a restrição por `ufw` nunca foi
+  aplicada. A VM é Oracle Linux com `firewalld`; a restrição de IP da
+  porta 22 existe somente na Security List da OCI. Registro histórico
+  mantido.
 - Revisão da stack tecnológica — versões fixas, dependências em
   `pyproject.toml`, Dockerfiles com grupos opcionais.
 - Diagramas de alto nível: `docs/architecture/arch_medalhao.md`,

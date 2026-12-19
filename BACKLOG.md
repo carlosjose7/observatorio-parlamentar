@@ -1025,8 +1025,9 @@ comprometidas).
 - ☐ Alinhar direção da janela `_truncar_validacao` com watermark vazio:
   Câmara usa os períodos MAIS RECENTES enquanto CGU/Senado varrem os PRIMEIROS
   (cartões 01-02/2013 ≈ 2600 páginas) — explica E2E HML ~50 min.
-- ☐ Restringir SSH da VPS ao novo IP na Security List OCI (IP público mudou:
-  147.15.38.74; antigo 137.131.175.179 em timeout).
+- ☑ Restringir SSH da VPS ao novo IP na Security List OCI (IP público mudou:
+  x.x.x.x; antigo x.x.x.x em timeout). Concluído em 19/12/2026 pelo
+  procedimento 'troca de IP de administração' do docs/guia_provisionamento_oci.md.
 - ☑ **Excludes de artefatos dbt nos scripts de deploy** (25/08): rsync/tar
   não leem o `.gitignore` — `pipeline/gold/target|logs` agora excluídos
   explicitamente em `deploy.sh`/`deploy.ps1` (causa raiz do lixo carregado
