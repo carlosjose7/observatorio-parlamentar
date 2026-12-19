@@ -5,9 +5,16 @@
 > **Objetivo:** documentar o passo a passo real de provisionamento da infraestrutura
 > Always Free na OCI, incluindo os problemas encontrados e suas soluções, para que
 > um terceiro consiga replicar o ambiente do zero.
-> **Resultado final:** instância `VM.Standard.A1.Flex` (2 OCPU / 12GB RAM), Ubuntu
-> 24.04, Docker instalado, hardening de SSH aplicado, firewall em duas camadas
-> (Security List OCI + UFW local), custo R$ 0/mês.
+> **Resultado final:** instância `VM.Standard.A1.Flex` (2 OCPU / 12GB RAM),
+> Oracle Linux 9.8 (aarch64), Docker instalado, hardening de SSH aplicado,
+> `firewalld` ativo e restrição da porta 22 ao IP de administração somente na
+> Security List da OCI, custo R$ 0/mês.
+>
+> **Nota de reconciliação (19/12/2026):** a versão anterior deste guia
+> descrevia outro sistema operacional e um firewall local adicional. A VM
+> real é Oracle Linux 9.8 (usuário `opc`), com `firewalld` ativo; a restrição
+> de IP da porta 22 existe apenas na Security List da OCI. O cloud-init de
+> referência é o arquivo versionado `infra/cloud-config.yaml`.
 
 ---
 
@@ -96,7 +103,7 @@ Console OCI → **Compute → Instances → Create Instance**
 |---|---|
 | Name | `instance-<gerado-automaticamente>` (ou nome customizado) |
 | Compartment | `observatorio-parlamentar` |
-| Image | Canonical Ubuntu 24.04 (Minimal, aarch64) |
+| Image | Oracle Linux 9.8 (aarch64) |
 | Shape | `VM.Standard.A1.Flex` |
 | OCPUs | 2 |
 | Memória | 12 GB |
@@ -123,35 +130,34 @@ Nesta mesma tela, adicione as tags (VCN e Subnet) — mesmo conjunto da seção 
 
 ### 4.3 Script de inicialização (cloud-init)
 
-Cole no campo **"Script de inicialização da nuvem"**:
+O cloud-init de referência é o arquivo versionado `infra/cloud-config.yaml`.
+Cole o conteúdo desse arquivo no campo **"Script de inicialização da nuvem"**.
+Os comandos essenciais são:
 
 ```yaml
 #cloud-config
 package_update: true
-package_upgrade: true
+packages:
+  - firewalld
 runcmd:
-  - curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-  - sh /tmp/get-docker.sh
-  - usermod -aG docker ubuntu
-  - apt install -y ufw
-  - ufw allow 22/tcp
-  - ufw allow 80/tcp
-  - ufw allow 443/tcp
-  - ufw --force enable
+  - dnf -y install dnf-plugins-core
+  - dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+  - dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker opc
+  - systemctl enable --now firewalld
+  - firewall-cmd --permanent --add-service=http
+  - firewall-cmd --permanent --add-service=https
+  - firewall-cmd --reload
   - sed -i 's/^#*PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
   - sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
-  - systemctl restart ssh
+  - systemctl restart sshd
 ```
 
-> ⚠️ **Nota importante (lição aprendida):** este script pode falhar
-> silenciosamente na prática (ver seção 7 — Troubleshooting). Os motivos mais
-> comuns: (1) a rede da instância ainda não está 100% estável no momento exato
-> em que o `runcmd` roda, fazendo o `curl` do Docker dar timeout; (2) a imagem
-> Ubuntu **Minimal** não vem com `ufw` pré-instalado — por isso a linha
-> `apt install -y ufw` foi adicionada aqui (no processo original ela estava
-> ausente e causou falha); (3) o nome correto do serviço SSH no Ubuntu é `ssh`,
-> não `sshd` (erro comum vindo de experiência prévia com Red Hat/CentOS).
-> **Sempre valide manualmente após o primeiro boot** (seção 7).
+> ⚠️ **Nota importante:** o script pode falhar silenciosamente na prática
+> (ver seção 7 — Troubleshooting). **Sempre valide manualmente após o
+> primeiro boot.** O `firewalld` não remove o serviço `ssh`; a restrição
+> da porta 22 é feita somente na Security List da OCI (seção 10).
 
 ### 4.4 Autenticação, Disponibilidade e Agentes
 
@@ -352,7 +358,7 @@ w32tm /resync /force
 ## 7. Validar o primeiro acesso e o cloud-init
 
 ```powershell
-ssh -i "$env:USERPROFILE\.ssh\observatorio_parlamentar_oci" ubuntu@<IP_PUBLICO>
+ssh -i "$env:USERPROFILE\.ssh\observatorio_parlamentar_oci" opc@<IP_PUBLICO>
 ```
 
 Na primeira conexão, confirme o fingerprint com `yes`.
@@ -360,61 +366,72 @@ Na primeira conexão, confirme o fingerprint com `yes`.
 ### Checklist de validação pós-boot
 
 ```bash
-# Status geral do cloud-init
+# cloud-init status
 cloud-init status --long
 
-# Log completo (identifica exatamente o que falhou, se algo falhou)
+# full log (shows exactly what failed, if anything)
 sudo cat /var/log/cloud-init-output.log
 
 # Docker
 docker --version
 sudo systemctl status docker --no-pager
 
-# Hardening SSH
+# local firewall (verified state: ssh, http, https; no rich rules)
+sudo systemctl status firewalld --no-pager
+sudo firewall-cmd --state
+sudo firewall-cmd --list-services
+sudo firewall-cmd --list-rich-rules
+
+# SSH hardening
 sudo grep -E "^PermitRootLogin|^PasswordAuthentication" /etc/ssh/sshd_config
 ```
 
 ### Se o Docker não foi instalado (cloud-init falhou)
 
-Sintoma comum: `docker: command not found`, log mostrando
-`curl: (28) Failed to connect ... Timeout`. Instale manualmente:
+Sintoma comum: `docker: command not found` ou timeout no log. Reexecute os
+comandos de instalação do `infra/cloud-config.yaml`:
 
 ```bash
-curl -fsSL https://get.docker.com -o get-docker.sh
-sudo sh get-docker.sh
-sudo usermod -aG docker ubuntu
+sudo dnf -y install dnf-plugins-core
+sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+sudo dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+sudo usermod -aG docker opc
 exit
-# reconecte via SSH para o grupo docker ser aplicado à sessão
+# reconnect via SSH so the docker group applies to the session
 ```
 
-### Se o UFW não foi instalado
+### Se o firewalld não estiver ativo
 
-Sintoma: `ufw: not found` no log. A imagem Ubuntu Minimal não traz `ufw` por
-padrão:
+Sintoma: `firewall-cmd: command not found` ou serviço inativo. Reexecute os
+comandos do `infra/cloud-config.yaml`:
 
 ```bash
-sudo apt update
-sudo apt install -y ufw
-sudo ufw allow 22/tcp
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw --force enable
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-services
 ```
+
+> O serviço `ssh` permanece habilitado no `firewalld`, sem rich rules e sem
+> restrição de origem. A restrição da porta 22 ao IP de administração é feita
+> somente na Security List da OCI (seção 10).
 
 ### Se o restart do SSH falhou
 
-Sintoma: `Failed to restart sshd.service: Unit sshd.service not found`. No
-Ubuntu/Debian o serviço se chama **`ssh`**, não `sshd`:
+No Oracle Linux o serviço se chama **`sshd`**:
 
 ```bash
-sudo systemctl restart ssh
+sudo systemctl restart sshd
 ```
 
 ### Validar tudo de uma vez
 
 ```bash
 docker run hello-world
-sudo ufw status
+sudo firewall-cmd --state
+sudo firewall-cmd --list-services
 ```
 
 ---
@@ -485,45 +502,43 @@ Verifique `"shape": "VM.Standard.A1.Flex"` e `"lifecycle-state": "RUNNING"`.
 
 ---
 
-## 10. Restringir acesso SSH ao seu IP (defesa em profundidade)
+## 10. Procedimento: troca de IP de administração
 
-Por padrão, tanto a Security List quanto o `ufw` liberam a porta 22 para
-`0.0.0.0/0` (qualquer origem). Restrinja em duas camadas.
+A restrição da porta 22 ao IP de administração existe **somente na Security
+List da OCI**. O `firewalld` da VM não possui rich rules nem restrição de
+origem; portanto, a troca de IP não exige nenhuma alteração no firewall local.
 
-### 10.1 Descobrir seu IP público atual
+1. **Obter o novo IPv4** na máquina de administração:
 
-```powershell
-(Invoke-WebRequest -Uri "https://api.ipify.org" -UseBasicParsing).Content
-```
+   ```bash
+   curl -4 ifconfig.me
+   ```
 
-> Nota: se sua conexão usa IP dinâmico (comum em provedores residenciais no
-> Brasil), essa regra pode precisar ser atualizada no futuro caso o IP mude.
+2. **Editar a regra de ingresso da porta 22** no Console da OCI:
 
-### 10.2 Camada 1 — Security List (OCI)
+   **Networking → Virtual Cloud Networks → sua VCN → Security Lists →
+   Default Security List → Ingress Rules** → editar a regra da porta 22:
 
-1. **Networking → Virtual Cloud Networks** → sua VCN → **Security Lists** →
-   Default Security List
-2. Aba **Ingress Rules** → editar a regra da porta 22
-3. Trocar **Source CIDR** de `0.0.0.0/0` para `<SEU_IP>/32`
-4. **Save Changes**
+   | Campo | Valor |
+   |---|---|
+   | Source Type | `CIDR` |
+   | Source CIDR | `NOVO_IP/32` |
+   | IP Protocol | `TCP` |
+   | Source Port Range | *(vazio)* |
+   | Destination Port Range | `22` |
+   | Stateless | *(desmarcado — regra stateful)* |
 
-### 10.3 Camada 2 — UFW (dentro da instância)
+3. **Observação sobre o CIDR:** o valor deve ser um IPv4 com sufixo `/32`.
+   Informar o IP sem `/32` ou um endereço IPv6 resulta em **"Invalid CIDR"**
+   no Console.
 
-```bash
-sudo ufw delete allow 22/tcp
-sudo ufw allow from <SEU_IP> to any port 22 proto tcp
-sudo ufw status numbered
-```
+4. **Nenhuma alteração é necessária no `firewalld` da VM.** O serviço `ssh`
+   permanece liberado sem restrição de origem.
 
-⚠️ **Não feche a sessão SSH atual antes de testar.** Abra um segundo terminal
-e valide a nova conexão antes de encerrar a primeira — isso evita ficar
-trancado para fora caso a regra tenha sido configurada incorretamente:
+5. **Se o acesso SSH já tiver sido perdido**, a regra é editada pelo Console
+   da OCI, sem depender de acesso à VM.
 
-```powershell
-ssh -i "$env:USERPROFILE\.ssh\observatorio_parlamentar_oci" ubuntu@<IP_PUBLICO>
-```
-
-Se a segunda sessão conectar normalmente, a configuração está validada.
+> Valide a nova conexão em uma segunda sessão antes de encerrar a atual.
 
 ---
 
@@ -536,7 +551,7 @@ Se a segunda sessão conectar normalmente, a configuração está validada.
 | Instância `VM.Standard.A1.Flex` | 2 OCPU / 12GB, `RUNNING`, Always Free |
 | IP público | atribuído e acessível |
 | Security List | porta 22 restrita ao IP de administração |
-| UFW | ativo, porta 22 restrita, 80/443 liberadas |
+| firewalld | ativo; ssh/http/https liberados; restrição de IP da porta 22 apenas na Security List |
 | SSH hardening | `PermitRootLogin no`, `PasswordAuthentication no` |
 | Docker | instalado, testado com `docker run hello-world` |
 | Tags | aplicadas em compartment, VCN, subnet e instância |

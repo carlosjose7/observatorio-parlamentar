@@ -18,12 +18,12 @@ Write-Host ""
 
 # 1. Verifica conexão SSH
 Write-Host "[1/4] Verificando conexão SSH..." -ForegroundColor Yellow
-ssh -i "$SshKey" -o StrictHostKeyChecking=accept-new "ubuntu@${VpsIp}" "echo 'SSH OK'"
+ssh -i "$SshKey" -o StrictHostKeyChecking=accept-new "opc@${VpsIp}" "echo 'SSH OK'"
 Write-Host "✓ Conexão SSH estabelecida" -ForegroundColor Green
 
 # 2. Cria diretório na VPS
 Write-Host "[2/4] Preparando diretório na VPS..." -ForegroundColor Yellow
-ssh -i "$SshKey" "ubuntu@${VpsIp}" "mkdir -p ~/observatorio-parlamentar"
+ssh -i "$SshKey" "opc@${VpsIp}" "mkdir -p ~/observatorio-parlamentar"
 Write-Host "✓ Diretório criado" -ForegroundColor Green
 
 # 3. Sincroniza arquivos (precisa de rsync ou usa scp)
@@ -41,15 +41,15 @@ $tarFile = "$env:TEMP\observatorio-deploy.tar.gz"
 $excludeArgs = $excludeList | ForEach-Object { "--exclude=$_" }
 tar -czf $tarFile $excludeArgs -C $ProjectDir .
 
-scp -i "$SshKey" $tarFile "ubuntu@${VpsIp}:~/observatorio-parlamentar.tar.gz"
-ssh -i "$SshKey" "ubuntu@${VpsIp}" "tar -xzf ~/observatorio-parlamentar.tar.gz -C ~/observatorio-parlamentar && rm ~/observatorio-parlamentar.tar.gz"
+scp -i "$SshKey" $tarFile "opc@${VpsIp}:~/observatorio-parlamentar.tar.gz"
+ssh -i "$SshKey" "opc@${VpsIp}" "tar -xzf ~/observatorio-parlamentar.tar.gz -C ~/observatorio-parlamentar && rm ~/observatorio-parlamentar.tar.gz"
 Remove-Item $tarFile -Force
 
 Write-Host "✓ Arquivos enviados" -ForegroundColor Green
 
 # 4. Sobe containers
 Write-Host "[4/4] Subindo containers Docker..." -ForegroundColor Yellow
-ssh -i "$SshKey" "ubuntu@${VpsIp}" @"
+ssh -i "$SshKey" "opc@${VpsIp}" @"
     cd ~/observatorio-parlamentar
     if [ ! -f .env ]; then
         cp .env.example .env

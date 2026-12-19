@@ -35,6 +35,7 @@
 ## Sprint 0B — Arquitetura da Solução
 
 ☑ Provisionar VPS Oracle Cloud (Always Free) — instância VM.Standard.A1.Flex (2 OCPU/12GB), compartment observatorio-parlamentar, VCN/subnet dedicadas, Docker instalado, SSH hardening aplicado (root/senha desabilitados), Security List + UFW restritos ao IP de administração
+  > **Nota de reconciliação (19/12/2026):** a restrição por `ufw` nunca foi aplicada. A VM real é Oracle Linux com `firewalld`; a restrição de IP da porta 22 existe somente na Security List da OCI. Registro da Sprint 0B mantido como histórico.
 ☑ Revisar stack tecnológica (`PROJECT_CONTEXT.md §4`) — versões fixas, dependências adicionadas ao `pyproject.toml`, Dockerfiles atualizados para usar grupos opcionais
 ☑ Consolidar diagramas de alto nível — `docs/architecture/arch_medalhao.md`, `arch_deploy.md`, `arch_pipeline.md`
 ☑ Validar estrutura de diretórios (`PROJECT_CONTEXT.md §6`) — sincronizada com o disco, incluindo `nginx/`, `scripts/`, `infra/cloud-config.yaml`, `.dockerignore`, `LICENSE`, `pyproject.toml` e diretórios de sprint com anotações
@@ -52,6 +53,8 @@
 ☐ Autenticação/autorização de usuários
 ☐ Alertas automáticos/notificações proativas de anomalias
 ☐ Versionamento multi-tenant ou multi-instância do dashboard
+☐ Avaliar Tailscale/WireGuard para acesso SSH sem dependência de IP público (exige novo ADR se adotado)
+☐ Avaliar DDNS ou automação de atualização da Security List para IP dinâmico
 
 ---
 ## Sprint 1 — Modelagem de Dados
@@ -2467,6 +2470,9 @@ decisão registrada aqui, não assumida.
   0,070/0,277/0,265 com k = 4; LOO-MAE 0,5676 → 0,5455); exige ADR
   novo com critérios travados antes e validação temporal (k escolhido
   em dois anos, testado no terceiro) — não reabre o ADR-063.
+- [x] **Correção documental avulsa (19/12/2026):** corrigir a documentação
+  do hardening da VPS — `firewalld` real, sem `ufw`; restrição de SSH
+  apenas na Security List da OCI.
 
 ---
 

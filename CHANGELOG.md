@@ -8,6 +8,28 @@ Histórico das alterações, organizado por sprint (ver
 
 ---
 
+## Correção documental — hardening da VPS (Sprint 29, 19/12/2026)
+
+### Docs
+- Corrigida a descrição do hardening da VPS para refletir a configuração
+  real: Oracle Linux (usuário `opc`), `firewalld` ativo com
+  `ssh`/`http`/`https` liberados sem restrição de origem, e restrição da
+  porta 22 somente na Security List da OCI — sem `ufw` e sem "defesa em
+  profundidade" local. Atualizados `PROJECT_CONTEXT.md`,
+  `docs/guia_provisionamento_oci.md`, `docs/guia_deploy_operacao.md`,
+  `infra/cloud-config.yaml` (comentário) e `BACKLOG.md`.
+- Adicionado o procedimento de troca de IP de administração na Security
+  List da OCI e itens de backlog para Tailscale/WireGuard e
+  DDNS/automação da Security List. Sem ADR: correção factual, sem nova
+  decisão arquitetural.
+
+### Fix
+- `scripts/deploy.ps1`: usuário SSH `ubuntu` → `opc`, alinhando com a
+  imagem Oracle Linux e com `scripts/deploy.sh`. Nenhuma outra lógica
+  do script foi alterada.
+
+---
+
 ## Hotfix — Certificado TLS servido pelo nginx expirado (18–25/11/2026)
 
 ### Contexto

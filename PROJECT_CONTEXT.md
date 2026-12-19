@@ -2,7 +2,7 @@
 # Plataforma de Inteligência Parlamentar Brasileira
  
 > **Fonte da verdade do projeto. Nunca contradizer decisões registradas aqui sem criar um novo ADR.**
-> Última atualização: **Sprint 18 fechada** — Onda 18.3 (homepage v3 com dados 100% vivos, ADR-046; correções mobile pós-mock). Sprints 14–18 completas: S14 separação de schemas Silver/Gold (ADR-042); S15 backfill Câmara via SOAP + fotos Senado (ADR-043); S16 cobertura histórica Câmara/Senado (ADR-044); S17 menu mobile (ADR-045); S18 homepage v3 (ADR-046). Infra: checkout 7.0.1, pin streamlit 1.62.0 (addendum ADR-006), volume contador, burst nginx /app/static. ADRs 001-046.
+> Última atualização: **Sprint 18 fechada** — Onda 18.3 (homepage v3 com dados 100% vivos, ADR-046; correções mobile pós-mock). Sprints 14–18 completas: S14 separação de schemas Silver/Gold (ADR-042); S15 backfill Câmara via SOAP + fotos Senado (ADR-043); S16 cobertura histórica Câmara/Senado (ADR-044); S17 menu mobile (ADR-045); S18 homepage v3 (ADR-046). Infra: checkout 7.0.1, pin streamlit 1.62.0 (addendum ADR-006), volume contador, burst nginx /app/static. ADRs 001-046. Correção documental (19/12/2026, Sprint 29): hardening da VPS descrito conforme a configuração real.
  
 ---
  
@@ -175,9 +175,19 @@ Plataforma open source de análise investigativa dos gastos parlamentares brasil
   (porta 22 liberada apenas para IP de administração; 80/443
   liberadas para acesso público futuro da API/dashboard)
 - **Hardening aplicado:** autenticação SSH somente por chave
-  (login root e autenticação por senha desabilitados); firewall
-  local (`ufw`) replicando a mesma restrição de porta 22 da
-  Security List (defesa em profundidade)
+  (login root e autenticação por senha desabilitados); restrição
+  da porta 22 ao IP de administração aplicada **na Security List
+  da OCI** (única camada de restrição por IP); firewall local
+  `firewalld` ativo, com `ssh`, `http` e `https` liberados sem
+  restrição de origem; sistema operacional Oracle Linux (usuário
+  `opc`)
+- **Nota de reconciliação (Sprint 29 — 19/12/2026):** a documentação
+  anterior citava `ufw` replicando a restrição da porta 22 como
+  "defesa em profundidade", por engano. A configuração real foi
+  verificada diretamente na VM: Oracle Linux, usuário `opc`,
+  `firewalld` ativo (zona `public`, serviços `dhcpv6-client`,
+  `http`, `https` e `ssh`, sem rich rules e sem restrição de
+  origem) e restrição da porta 22 somente na Security List da OCI.
 - **Dashboard público:** servido pelo mesmo Docker Compose da VPS Oracle,
   atrás do Nginx em `/app/` (ADR-036) — **não** via Streamlit Community
   Cloud. O ADR-007 original havia desenhado um deploy split (API/pipeline

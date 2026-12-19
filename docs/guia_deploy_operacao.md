@@ -65,18 +65,18 @@ O reverse proxy nginx roteia:
 ## 3. Deploy na VPS Oracle (produção)
 
 **Pré-requisitos:** instância provisionada (ver `docs/guia_provisionamento_oci.md`),
-Docker instalado, `ubuntu` no grupo `docker`, chave SSH e `.env` na VPS.
+Docker instalado, `opc` no grupo `docker`, chave SSH e `.env` na VPS.
 
 1. **Validar acesso e sudo sem senha** (uma vez):
    ```bash
-   ssh -i ~/.ssh/observatorio_parlamentar_oci ubuntu@<IP> "sudo -n true && echo OK"
+   ssh -i ~/.ssh/observatorio_parlamentar_oci opc@<IP> "sudo -n true && echo OK"
    ```
    Se falhar, configure o sudo passwordless antes de prosseguir.
 
 2. **Provisionar o grupo docker** (uma vez, se a VPS foi criada antes do
    ajuste no `cloud-config.yaml`):
    ```bash
-   ssh -i ~/.ssh/observatorio_parlamentar_oci ubuntu@<IP> "sudo usermod -aG docker ubuntu"
+   ssh -i ~/.ssh/observatorio_parlamentar_oci opc@<IP> "sudo usermod -aG docker opc"
    # reconecte a sessão SSH para o grupo surtir efeito
    ```
 
@@ -106,7 +106,8 @@ não no GitHub Actions (que fica restrito a CI). Dados persistidos
   com `Persistent=true` (recupera execução perdida) e
   `RandomizedDelaySec=120`.
 - **Service (oneshot):** roda `scripts/run_pipeline_daily.sh` como usuário
-  `ubuntu`, sem retry automático. O script:
+  `opc` (definido em `infra/observatorio-pipeline.service` como `User=opc`),
+  sem retry automático. O script:
   1. Sobe `postgres` + `airflow-scheduler` (sem webserver — execução batch);
   2. Aguarda o Airflow ficar pronto (`airflow dags list-import-errors`);
   3. Despausa o DAG `observatorio_pipeline`
@@ -201,9 +202,11 @@ E smoke na API: `GET /agent/parlamentar/6009` deve trazer `hhi_recente`,
   GitHub Secrets para Gitleaks.
 - **Pseudonimização:** CPF é hasheado na Silver (ADR-033); a API só expõe
   o hash. MinIO exposto apenas em `127.0.0.1` na máquina host.
-- **Firewall:** Security List OCI + UFW local permitem apenas 22/80/443
-  (ver guia de provisionamento). TLS (Let's Encrypt) é o Gate 5 da
-  Sprint 9 — até lá, o tráfego em `:80` é sem criptografia.
+- **Firewall:** a Security List da OCI restringe a porta 22 ao IP de
+  administração; o `firewalld` local mantém `ssh`, `http` e `https`
+  liberados sem restrição de origem (ver guia de provisionamento). TLS
+  (Let's Encrypt) é o Gate 5 da Sprint 9 — até lá, o tráfego em `:80` é
+  sem criptografia.
 
 ---
 
