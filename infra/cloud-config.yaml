@@ -16,10 +16,9 @@ runcmd:
   - usermod -aG docker opc
   # ── Firewall (firewalld — nativo do Oracle Linux) ─────────────────────
   - systemctl enable --now firewalld
-  # NOTA: o serviço ssh do firewalld NÃO é removido aqui. A restrição de
-  # acesso SSH fica na Security List OCI (IPs de administração). A restrição
-  # extra no firewalld é aplicada manualmente via SSH após a validação do
-  # deploy — evita auto-lockout se uma regra rica falhar no primeiro boot.
+  # NOTE: the firewalld ssh service stays enabled (no rich rules and no
+  # source restriction). Port 22 is restricted to the admin IP only in
+  # the OCI Security List.
   # HTTP/HTTPS públicos (Gate 5 — TLS via Let's Encrypt).
   - firewall-cmd --permanent --add-service=http
   - firewall-cmd --permanent --add-service=https

@@ -8,6 +8,28 @@ Histórico das alterações, organizado por sprint (ver
 
 ---
 
+## Correção documental — hardening da VPS (Sprint 29, 19/12/2026)
+
+### Docs
+- Corrigida a descrição do hardening da VPS para refletir a configuração
+  real: Oracle Linux (usuário `opc`), `firewalld` ativo com
+  `ssh`/`http`/`https` liberados sem restrição de origem, e restrição da
+  porta 22 somente na Security List da OCI — sem `ufw` e sem "defesa em
+  profundidade" local. Atualizados `PROJECT_CONTEXT.md`,
+  `docs/guia_provisionamento_oci.md`, `docs/guia_deploy_operacao.md`,
+  `infra/cloud-config.yaml` (comentário) e `BACKLOG.md`.
+- Adicionado o procedimento de troca de IP de administração na Security
+  List da OCI e itens de backlog para Tailscale/WireGuard e
+  DDNS/automação da Security List. Sem ADR: correção factual, sem nova
+  decisão arquitetural.
+
+### Fix
+- `scripts/deploy.ps1`: usuário SSH `ubuntu` → `opc`, alinhando com a
+  imagem Oracle Linux e com `scripts/deploy.sh`. Nenhuma outra lógica
+  do script foi alterada.
+
+---
+
 ## Hotfix — Certificado TLS servido pelo nginx expirado (18–25/11/2026)
 
 ### Contexto
@@ -1721,6 +1743,10 @@ merge/commit — hoje ele dispara em `workflow_dispatch` + `pull_request`.
 - Provisionamento da VPS Oracle Cloud (Always Free,
   VM.Standard.A1.Flex 2 OCPU/12GB) com Docker, SSH hardening e
   Security List/UFW restritos.
+  Nota de reconciliação (19/12/2026): a restrição por `ufw` nunca foi
+  aplicada. A VM é Oracle Linux com `firewalld`; a restrição de IP da
+  porta 22 existe somente na Security List da OCI. Registro histórico
+  mantido.
 - Revisão da stack tecnológica — versões fixas, dependências em
   `pyproject.toml`, Dockerfiles com grupos opcionais.
 - Diagramas de alto nível: `docs/architecture/arch_medalhao.md`,
